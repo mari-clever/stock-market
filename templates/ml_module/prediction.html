@@ -1,0 +1,239 @@
+{% extends 'base.html' %}
+{% load django_bootstrap5 %}
+
+{% block title %}Offline ML Analysis{% endblock %}
+
+{% block content %}
+
+{% if data_loaded %}
+<div class="row mb-4">
+    <div class="col-md-8">
+        <div class="card shadow-sm h-100 p-4">
+            <div class="row align-items-center">
+                <!-- Left: AI Prediction -->
+                <div class="col-md-7 border-end">
+                    <div class="mb-2">
+                        <span class="badge bg-primary px-3 py-2 me-2">
+                            <i class="bi bi-robot me-1"></i> ML Prediction
+                        </span>
+                        {% if crossover == 'Golden Cross' %}
+                        <span class="badge bg-success px-2 py-2">
+                            <i class="bi bi-arrow-up-right-circle me-1"></i> Golden Cross
+                        </span>
+                        {% elif crossover == 'Death Cross' %}
+                        <span class="badge bg-danger px-2 py-2">
+                            <i class="bi bi-arrow-down-right-circle me-1"></i> Death Cross
+                        </span>
+                        {% endif %}
+                    </div>
+                    <h1
+                        class="display-4 fw-bold mb-0 {% if recommendation == 'Strong Buy' or recommendation == 'Buy' %}text-success{% elif recommendation == 'Strong Sell' or recommendation == 'Sell' %}text-danger{% else %}text-secondary{% endif %}">
+                        {{ recommendation }}</h1>
+                    <p class="text-muted mb-3 fs-6 mt-1">Next Period Trend: <strong class="text-dark">{{ trend }}</strong>
+                    </p>
+
+                    <div class="mt-4 pe-4">
+                        <div class="d-flex justify-content-between text-muted small mb-1">
+                            <span>Model Confidence</span>
+                            <span class="fw-bold">{{ probability|floatformat:1 }}%</span>
+                        </div>
+                        <div class="progress" style="height: 8px;">
+                            <div class="progress-bar bg-primary" role="progressbar"
+                                style="width: {{ probability|floatformat:0 }}%;"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right: Dataset Info Hero -->
+                <div class="col-md-5 text-end ps-4">
+                    <div class="text-muted text-uppercase small fw-bold mb-1">DATASET</div>
+                    <h3 class="fw-bold mb-0 text-dark">{{ symbol }}</h3>
+                    <div class="d-inline-flex align-items-center mt-2 px-3 py-1 bg-light border rounded-pill">
+                        <i class="bi bi-table text-muted me-2"></i>
+                        <span class="text-muted small fw-bold">{{ rows_processed }} records</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-md-4">
+        <div class="card p-4 shadow-sm h-100">
+            <h5 class="mb-4"><i class="bi bi-shield-check text-info me-2"></i>Risk Analytics</h5>
+            <div class="mb-4">
+                <div class="d-flex justify-content-between mb-2">
+                    <span class="text-muted">Beta Profile</span>
+                    <strong>{{ beta|floatformat:2 }}
+                        <span class="badge bg-secondary ms-1 fw-normal text-light">{% if beta < 1 %}Low Risk{% elif beta < 1.5 %}Market Risk{% else %}High Risk{% endif %}</span>
+                    </strong>
+                </div>
+                <!-- Beta Gauge Visualizer -->
+                <div class="progress" style="height: 6px;">
+                    <div class="progress-bar bg-info" role="progressbar"
+                        style="width: {% if beta < 2 %}{{ beta|floatformat:0 }}%{% else %}100%{% endif %}"></div>
+                </div>
+            </div>
+
+            <div>
+                <div class="d-flex justify-content-between mb-2">
+                    <span class="text-muted">Annualized Volatility</span>
+                    <strong>{{ volatility|floatformat:1 }}%</strong>
+                </div>
+                <div class="progress rounded-pill" style="height: 8px;">
+                    <div class="progress-bar {% if risk_level == 'Low' %}bg-success{% elif risk_level == 'Medium' %}bg-warning{% else %}bg-danger{% endif %}"
+                        role="progressbar" style="width: {{ volatility|floatformat:0 }}%;">
+                    </div>
+                </div>
+                <div class="text-end mt-1"><small
+                        class="fw-bold {% if risk_level == 'Low' %}text-success{% elif risk_level == 'Medium' %}text-warning{% else %}text-danger{% endif %}">{{
+                        risk_level }} Risk</small></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row mt-4 mb-4">
+    <!-- Chart Section -->
+    <div class="col-md-8">
+        <div class="card p-3 shadow-sm h-100">
+            <h5 class="mb-2">
+                <span><i class="bi bi-graph-up me-2"></i>Historical Data & Technical Indicators</span>
+            </h5>
+            <div style="height: 400px;">
+                <canvas id="mainChart"></canvas>
+            </div>
+            <div class="mt-4" style="height: 150px;">
+                <canvas id="rsiChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Side Metrics Section -->
+    <div class="col-md-4">
+        <!-- Metrics Section -->
+        <div class="card p-4 shadow-sm mb-4">
+            <h5><i class="bi bi-speedometer2 me-2"></i>Model Performance</h5>
+            <p class="text-muted small">Metrics evaluated on the test split of the uploaded dataset.</p>
+            <div class="row text-center mt-3">
+                <div class="col-4">
+                    <div class="text-muted small">Accuracy</div>
+                    <div class="fw-bold fs-5 text-primary">{{ metrics.accuracy|floatformat:2 }}</div>
+                </div>
+                <div class="col-4">
+                    <div class="text-muted small">Precision</div>
+                    <div class="fw-bold fs-5">{{ metrics.precision|floatformat:2 }}</div>
+                </div>
+                <div class="col-4">
+                    <div class="text-muted small">Recall</div>
+                    <div class="fw-bold fs-5">{{ metrics.recall|floatformat:2 }}</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="d-grid gap-2">
+            <a href="{% url 'dashboard' %}" class="btn btn-outline-secondary">
+                <i class="bi bi-arrow-left me-2"></i>Back to Dashboard
+            </a>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if data_loaded %}
+<script id="chart-data" type="application/json">{{ chart_data|safe }}</script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const symbol = "{{ symbol }}";
+        const chartData = JSON.parse(document.getElementById('chart-data').textContent);
+
+        // ─── Animate Confidence Bar ───
+        setTimeout(() => {
+            const fill = document.querySelector('.progress-bar');
+            if (fill && fill.style.width === '0%') {
+                fill.style.width = '{{ probability|floatformat:0 }}%';
+            }
+        }, 300);
+
+        // ─── Regular Chart.js Configuration ───
+        const ctxMain = document.getElementById('mainChart').getContext('2d');
+
+        const mainChart = new Chart(ctxMain, {
+            type: 'line',
+            data: {
+                labels: chartData.dates,
+                datasets: [
+                    {
+                        label: 'Close Price',
+                        data: chartData.prices,
+                        borderColor: '#0d6efd',
+                        backgroundColor: 'rgba(13, 110, 253, 0.1)',
+                        fill: true,
+                        tension: 0.1,
+                        pointRadius: 0,
+                        pointHoverRadius: 6,
+                        borderWidth: 2
+                    },
+                    { label: 'MA20', data: chartData.ma20, borderColor: '#198754', borderDash: [5, 5], tension: 0.1, pointRadius: 0, borderWidth: 1.5, fill: false },
+                    { label: 'MA50', data: chartData.ma50, borderColor: '#ffc107', borderDash: [2, 2], tension: 0.1, pointRadius: 0, borderWidth: 1.5, fill: false }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: {
+                    mode: 'index',
+                    intersect: false,
+                },
+                plugins: {
+                    legend: { position: 'top' },
+                    tooltip: {
+                        mode: 'index',
+                        intersect: false,
+                    }
+                },
+                scales: {
+                    x: { grid: { display: false } },
+                    y: { beginAtZero: false }
+                }
+            }
+        });
+
+        const ctxRsi = document.getElementById('rsiChart').getContext('2d');
+        const rsiChart = new Chart(ctxRsi, {
+            type: 'line',
+            data: {
+                labels: chartData.dates,
+                datasets: [{
+                    label: 'RSI (14)',
+                    data: chartData.rsi,
+                    borderColor: '#6f42c1',
+                    tension: 0.1,
+                    pointRadius: 0,
+                    pointHoverRadius: 4,
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { backgroundColor: 'rgba(15, 23, 42, 0.9)' }
+                },
+                scales: {
+                    x: { display: false },
+                    y: {
+                        min: 0, max: 100,
+                        grid: { color: 'rgba(0,0,0,0.05)' },
+                        ticks: { stepSize: 30 }
+                    }
+                }
+            }
+        });
+    });
+</script>
+{% endif %}
+{% endblock %}

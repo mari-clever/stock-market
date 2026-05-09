@@ -1,0 +1,624 @@
+{% extends 'base.html' %}
+{% load django_bootstrap5 %}
+
+{% block title %}Dashboard - StockTrend Pro{% endblock %}
+
+{% block extra_css %}
+<style>
+    /* Modal Responsiveness & Design */
+    .modal-content-premium {
+        border-radius: 1.25rem;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        overflow: hidden;
+    }
+
+    .modal-trend-banner {
+        min-height: 120px;
+        transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .trend-up {
+        background: linear-gradient(135deg, #198754 0%, #10663a 100%) !important;
+        color: white !important;
+    }
+
+    .trend-down {
+        background: linear-gradient(135deg, #dc3545 0%, #a71d2a 100%) !important;
+        color: white !important;
+    }
+
+    @media (max-width: 576px) {
+        .modal-body {
+            padding: 1.25rem !important;
+            max-height: 75vh;
+            overflow-y: auto;
+        }
+
+        .modal-trend-banner {
+            padding: 1.25rem !important;
+            margin-bottom: 1rem !important;
+        }
+
+        .fs-3 {
+            font-size: 1.35rem !important;
+        }
+
+        .display-4 {
+            font-size: 2.2rem !important;
+        }
+
+        .modal-footer {
+            flex-direction: column-reverse;
+            gap: 10px;
+        }
+
+        .modal-footer .btn {
+            width: 100%;
+            margin: 0 !important;
+        }
+    }
+
+    /* Fix for modal appearing cut off */
+    .modal-dialog-centered.modal-lg {
+        max-width: 900px;
+        margin: 1.75rem auto;
+    }
+
+    @media (max-width: 992px) {
+        .modal-dialog-centered.modal-lg {
+            margin: 1rem;
+            max-width: calc(100% - 2rem);
+        }
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<!-- ─── Top Summary Cards ─── -->
+<div class="row g-4 mb-4">
+    <div class="col-md-3 col-6">
+        <div class="card bg-primary text-white h-100 shadow-sm">
+            <div class="card-body">
+                <h6 class="text-uppercase mb-2 opacity-75">Total Records</h6>
+                <h2 class="fw-bold mb-0">{{ stocks|length }}</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card bg-info text-dark h-100 shadow-sm">
+            <div class="card-body">
+                <h6 class="text-uppercase mb-2 opacity-75">Portfolio Value</h6>
+                <h2 class="fw-bold mb-0">${{ total_value|floatformat:2 }}</h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div class="card {% if total_pl >= 0 %}bg-success{% else %}bg-danger{% endif %} text-white h-100 shadow-sm">
+            <div class="card-body">
+                <h6 class="text-uppercase mb-2 opacity-75">Total Net P/L</h6>
+                <h2 class="fw-bold mb-0">
+                    {% if total_pl >= 0 %}+{% else %}-{% endif %}
+                    ${{ total_pl_abs|default:0|floatformat:2 }}
+                </h2>
+            </div>
+        </div>
+    </div>
+    <div class="col-md-3 col-6">
+        <div
+            class="card {% if overall_pl_percent >= 0 %}bg-success{% else %}bg-danger{% endif %} text-white h-100 shadow-sm">
+            <div class="card-body">
+                <h6 class="text-uppercase mb-2 opacity-75">Overall Return</h6>
+                <h2 class="fw-bold mb-0">
+                    {% if overall_pl_percent >= 0 %}+{% else %}-{% endif %}
+                    {{ overall_pl_percent_abs|default:0|floatformat:2 }}%
+                </h2>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ─── Main Content ─── -->
+<div class="row g-4">
+
+    <!-- LEFT COLUMN: Forms + Portfolio Pie -->
+    <div class="col-lg-4">
+
+        <!-- Fetch Stock Data -->
+        <div class="card p-4 mb-4 shadow-sm">
+            <h5 class="mb-4"><i class="bi bi-search me-2 text-primary"></i>Fetch Market Data</h5>
+            <form action="{% url 'fetch_stock_data' %}" method="post">
+                {% csrf_token %}
+                <div class="mb-3">
+                    <select name="symbol" class="form-select" required>
+                        <option value="" disabled selected>Select Symbol or Brand</option>
+                        {% if unique_symbols %}
+                        <optgroup label="Your Recent Data">
+                            {% for sym in unique_symbols %}
+                            <option value="{{ sym }}">{{ sym }}</option>
+                            {% endfor %}
+                        </optgroup>
+                        {% endif %}
+                        <optgroup label="US Markets">
+                            {% for s in us_stocks %}
+                            <option value="{{ s.symbol }}">{{ s.name }} ({{ s.symbol }})</option>
+                            {% endfor %}
+                        </optgroup>
+                        <optgroup label="Indian Markets (NSE)">
+                            {% for s in indian_stocks %}
+                            <option value="{{ s.symbol }}">{{ s.name }} ({{ s.symbol }})</option>
+                            {% endfor %}
+                        </optgroup>
+                        <optgroup label="Cryptocurrencies">
+                            {% for s in cryptos %}
+                            <option value="{{ s.symbol }}">{{ s.name }} ({{ s.symbol }})</option>
+                            {% endfor %}
+                        </optgroup>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <select name="period" class="form-select">
+                        <option value="1mo">1 Month</option>
+                        <option value="3mo">3 Months</option>
+                        <option value="6mo">6 Months</option>
+                        <option value="1y" selected>1 Year</option>
+                        <option value="2y">2 Years</option>
+                        <option value="5y">5 Years</option>
+                    </select>
+                </div>
+                <button class="btn btn-primary w-100 py-2"><i class="bi bi-cloud-download me-1"></i>Fetch Live
+                    Data</button>
+            </form>
+        </div>
+
+        <!-- Upload CSV -->
+        <div class="card p-4 mb-4 shadow-sm">
+            <h5 class="mb-4"><i class="bi bi-file-earmark-arrow-up me-2 text-info"></i>Upload CSV</h5>
+            <form action="{% url 'upload_csv' %}" method="post" enctype="multipart/form-data">
+                {% csrf_token %}
+                <div class="mb-3">
+                    <input type="text" name="symbol" class="form-control" placeholder="Assign Symbol" required>
+                </div>
+                <div class="mb-3">
+                    <input type="file" name="csv_file" class="form-control" accept=".csv" required>
+                </div>
+                <button class="btn btn-info w-100 text-white py-2"><i class="bi bi-upload me-1"></i>Process
+                    File</button>
+            </form>
+        </div>
+
+        <!-- Add to Portfolio -->
+        <div class="card p-4 mb-4 shadow-sm">
+            <h5 class="mb-4"><i class="bi bi-plus-circle me-2 text-success"></i>Add to Portfolio</h5>
+            <form action="{% url 'add_to_portfolio' %}" method="post">
+                {% csrf_token %}
+                <div class="mb-3">
+                    <input type="text" name="symbol" class="form-control" placeholder="Search or select symbol..."
+                        list="symbolDatalist" autocomplete="off" required>
+                </div>
+                <div class="row g-3 mb-4">
+                    <div class="col">
+                        <input type="number" name="quantity" class="form-control" placeholder="Qty" step="0.01"
+                            required>
+                    </div>
+                    <div class="col">
+                        <input type="number" name="price" class="form-control" placeholder="Price $" step="0.01"
+                            required>
+                    </div>
+                </div>
+                <button class="btn btn-outline-success w-100 py-2"><i class="bi bi-plus me-1"></i>Add Holding</button>
+            </form>
+        </div>
+
+        <!-- Stock Market Screener -->
+        <div class="card p-4 mb-4 shadow-sm">
+            <h5 class="mb-4 d-flex justify-content-between align-items-center">
+                <span>
+                    <i class="bi bi-funnel me-2 text-warning"></i>Market Screener
+                </span>
+                <span class="badge bg-danger rounded-pill px-3" style="font-size: 0.7rem;">
+                    <i class="bi bi-broadcast me-1"></i>AUTO-SCAN
+                </span>
+            </h5>
+
+            <ul class="nav nav-tabs nav-fill mb-4" id="screenerTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active small py-2 fw-medium" id="oversold-tab" data-bs-toggle="tab"
+                        data-bs-target="#oversold" type="button" role="tab" aria-controls="oversold"
+                        aria-selected="true">Oversold (RSI < 30)</button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link small py-2 fw-medium" id="golden-tab" data-bs-toggle="tab"
+                        data-bs-target="#golden" type="button" role="tab" aria-controls="golden"
+                        aria-selected="false">Golden Cross</button>
+                </li>
+            </ul>
+
+            <div class="tab-content" id="screenerTabsContent">
+                <!-- Oversold Tab -->
+                <div class="tab-pane fade show active" id="oversold" role="tabpanel" aria-labelledby="oversold-tab">
+                    {% if oversold_signals %}
+                    <div class="list-group list-group-flush rounded-3 border overflow-hidden">
+                        {% for signal in oversold_signals %}
+                        <div class="list-group-item d-flex justify-content-between align-items-center px-3 py-3">
+                            <div>
+                                <span class="badge bg-secondary me-2">{{ signal.symbol }}</span>
+                                <span class="text-muted small">RSI: <span class="text-success fw-bold">{{
+                                        signal.rsi|floatformat:1 }}</span></span>
+                            </div>
+                            <div>
+                                <span class="fw-bold fs-6">${{ signal.price|floatformat:2 }}</span>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-center text-muted py-5 small border rounded-3">
+                        <i class="bi bi-check-circle d-block mb-2 fs-3 text-success opacity-50"></i>
+                        No oversold stocks found in current data.
+                    </div>
+                    {% endif %}
+                </div>
+
+                <!-- Golden Cross Tab -->
+                <div class="tab-pane fade" id="golden" role="tabpanel" aria-labelledby="golden-tab">
+                    {% if crossover_signals %}
+                    <div
+                        class="list-group list-group-flush rounded-3 border border-secondary border-opacity-25 overflow-hidden">
+                        {% for signal in crossover_signals %}
+                        <div
+                            class="list-group-item d-flex justify-content-between align-items-center px-3 py-3 border-secondary border-opacity-25">
+                            <div>
+                                <span
+                                    class="badge bg-secondary bg-opacity-25 text-light border border-secondary border-opacity-50 me-2">{{
+                                    signal.symbol }}</span>
+                                <span
+                                    class="badge bg-success bg-opacity-25 text-success border border-success border-opacity-25"><i
+                                        class="bi bi-arrow-up-right me-1"></i>Trending UP</span>
+                            </div>
+                            <div>
+                                <span class="fw-bold fs-6 text-white">${{ signal.price|floatformat:2 }}</span>
+                            </div>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <div class="text-center text-muted py-5 small border border-secondary border-opacity-25 rounded-3">
+                        <i class="bi bi-pause-circle d-block mb-2 fs-3 opacity-50"></i>
+                        No Golden Cross patterns detected.
+                    </div>
+                    {% endif %}
+                </div>
+            </div>
+            <div class="mt-4 text-center text-muted" style="font-size: 0.70rem;">
+                <i class="bi bi-info-circle me-1"></i>Based on DB scans. Fetch more dates for accurate results.
+            </div>
+        </div>
+
+    </div>
+
+    <!-- RIGHT COLUMN: Alerts + Portfolio Table + Stock Data Table -->
+    <div class="col-lg-8">
+
+        <!-- Django messages -->
+        {% if messages %}
+        {% for message in messages %}
+        <div class="alert alert-{{ message.tags }} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+        {% endfor %}
+        {% endif %}
+
+        <!-- Portfolio Holdings Table -->
+        <div class="card p-4 mb-4 shadow-sm">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h5 class="mb-0"><i class="bi bi-briefcase me-2 text-primary"></i>Portfolio Holdings</h5>
+                <span class="badge bg-primary rounded-pill">{{ portfolio|length }} Items</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Symbol</th>
+                            <th>Qty</th>
+                            <th>Avg Price</th>
+                            <th>Current</th>
+                            <th>Value</th>
+                            <th>Net P/L</th>
+                            <th class="text-end">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in portfolio %}
+                        <tr>
+                            <td><span class="badge bg-secondary">{{ item.symbol }}</span></td>
+                            <td>{{ item.qty }}</td>
+                            <td>${{ item.purchase|floatformat:2 }}</td>
+                            <td>${{ item.current|floatformat:2 }}</td>
+                            <td>${{ item.value|floatformat:2 }}</td>
+                            <td class="{% if item.pl >= 0 %}text-success{% else %}text-danger{% endif %} fw-bold">
+                                {% if item.pl >= 0 %}+{% endif %}${{ item.pl|floatformat:2 }}
+                                <small>({{ item.pl_percent|floatformat:1 }}%)</small>
+                            </td>
+                            <td class="text-end">
+                                <div class="btn-group btn-group-sm">
+                                    <a href="{% url 'backtest_view' item.symbol %}" class="btn btn-outline-info"
+                                        title="Backtest Model">
+                                        <i class="bi bi-robot"></i>
+                                    </a>
+                                    <a href="{% url 'remove_from_portfolio' item.id %}" class="btn btn-outline-danger"
+                                        title="Liquidate"
+                                        onclick="return confirm('Sell all shares of {{ item.symbol }}?')">
+                                        <i class="bi bi-x-lg"></i>
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="7" class="text-center text-muted py-5 border-0">
+                                <i class="bi bi-wallet2 fs-2 d-block mb-3 opacity-50"></i>
+                                No assets in portfolio. Start building your wealth today.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- Recent Stock Data Table -->
+        <div class="card p-4 shadow-sm mb-4">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h5 class="mb-0"><i class="bi bi-table me-2 text-info"></i>Market Data Log</h5>
+                {% if stocks %}
+                <div>
+                    <a href="{% url 'predict_trend' %}" class="btn btn-primary btn-sm me-2">
+                        <i class="bi bi-cpu me-1"></i> Predict
+                    </a>
+                    <a href="{% url 'export_pdf_report' symbol=stocks.0.symbol %}"
+                        class="btn btn-outline-danger btn-sm">
+                        <i class="bi bi-file-pdf"></i> Export
+                    </a>
+                </div>
+                {% endif %}
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover table-borderless align-middle mb-0 table-sm">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Date</th>
+                            <th>Asset</th>
+                            <th class="text-end">Open</th>
+                            <th class="text-end">Peak</th>
+                            <th class="text-end">Dip</th>
+                            <th class="text-end">Close</th>
+                            <th class="text-end">∆</th>
+                            <th class="text-center">Trend</th>
+                            <th class="text-end">Vol</th>
+                            <th class="text-center">Action</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for stock in stocks %}
+                        <tr>
+                            <td class="text-nowrap">{{ stock.date|date:"M d, Y" }}</td>
+                            <td><span class="badge bg-secondary">{{ stock.symbol }}</span></td>
+                            <td class="text-end">${{ stock.open_price|floatformat:2 }}</td>
+                            <td class="text-success text-end">${{ stock.high_price|floatformat:2 }}</td>
+                            <td class="text-danger text-end">${{ stock.low_price|floatformat:2 }}</td>
+                            <td class="text-end fw-bold">${{ stock.close_price|floatformat:2 }}</td>
+
+                            {# Change #}
+                            {% if stock.price_change >= 0 %}
+                            <td class="text-end">
+                                <span class="badge bg-success">+{{ stock.price_change|floatformat:2 }}</span>
+                            </td>
+                            <td class="text-center text-success fw-bolder">▲</td>
+                            {% else %}
+                            <td class="text-end">
+                                <span class="badge bg-danger">{{ stock.price_change|floatformat:2 }}</span>
+                            </td>
+                            <td class="text-center text-danger fw-bolder">▼</td>
+                            {% endif %}
+
+                            <td class="text-muted text-end small">{{ stock.volume }}</td>
+                            <td class="text-center">
+                                <button class="btn btn-outline-primary btn-sm view-detail-btn"
+                                    data-date="{{ stock.date }}" data-symbol="{{ stock.symbol }}"
+                                    data-open="{{ stock.open_price|floatformat:2 }}"
+                                    data-high="{{ stock.high_price|floatformat:2 }}"
+                                    data-low="{{ stock.low_price|floatformat:2 }}"
+                                    data-close="{{ stock.close_price|floatformat:2 }}" data-volume="{{ stock.volume }}"
+                                    data-trend="{% if stock.close_price >= stock.open_price %}UP{% else %}DOWN{% endif %}"
+                                    data-bs-toggle="modal" data-bs-target="#stockDetailModal">
+                                    <i class="bi bi-eye"></i> View
+                                </button>
+                            </td>
+                        </tr>
+                        {% empty %}
+                        <tr>
+                            <td colspan="10" class="text-center text-muted py-5 border-0">
+                                <i class="bi bi-cloud-arrow-down fs-2 d-block mb-3 opacity-50"></i>
+                                Database empty. Fetch symbol data or upload CSV.
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+</div>
+
+{% endblock %}
+
+{% block modal %}
+<!-- ─── Stock Detail Modal ─── -->
+<div class="modal fade" id="stockDetailModal" tabindex="-1" aria-labelledby="stockDetailModalLabel" aria-hidden="true"
+    style="z-index: 1060;">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+        <div class="modal-content modal-content-premium border-0 shadow-lg">
+            <div class="modal-header border-0 pb-0 pt-4 px-4">
+                <h5 class="modal-title fw-bold" id="stockDetailModalLabel">
+                    <span class="d-flex align-items-center">
+                        <span class="p-2 bg-light rounded-3 me-3 d-none d-sm-block">
+                            <i class="bi bi-graph-up-arrow text-primary"></i>
+                        </span>
+                        <span>
+                            <span id="modal-symbol" class="fs-4">--</span>
+                            <small id="modal-date" class="d-block fs-6 fw-normal text-muted mt-n1"></small>
+                        </span>
+                    </span>
+                </h5>
+                <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4">
+                <!-- Trend Analysis Section -->
+                <div id="modal-trend-banner"
+                    class="modal-trend-banner rounded-4 p-4 mb-4 position-relative overflow-hidden shadow-sm">
+                    <div class="position-relative z-1 d-flex align-items-center justify-content-between">
+                        <div>
+                            <span class="text-uppercase small opacity-75 fw-medium d-block mb-1">Market Sentiment</span>
+                            <div class="fw-bold fs-3 mb-1" id="modal-trend-text">--</div>
+                            <div id="modal-change-detail" class="small opacity-90 fw-semibold">--</div>
+                        </div>
+                        <div class="display-4 pe-2 opacity-50 d-none d-sm-block" id="modal-trend-icon"></div>
+                    </div>
+                    <!-- Background Decoration -->
+                    <div class="position-absolute end-0 bottom-0 mb-n4 me-n4 opacity-10"
+                        style="transform: rotate(-15deg);">
+                        <i class="bi bi-cpu" style="font-size: 8rem;"></i>
+                    </div>
+                </div>
+
+                <!-- Metrics Grid -->
+                <div class="row g-3">
+                    <!-- High/Low Indicators -->
+                    <div class="col-12 col-md-6">
+                        <div class="p-3 bg-light rounded-4 h-100 border border-white shadow-sm">
+                            <div class="row g-2 align-items-center h-100">
+                                <div class="col-6 border-end">
+                                    <div class="small text-muted mb-1 text-center">Peak (High)</div>
+                                    <div class="text-success fw-bold fs-4 text-center" id="modal-high">--</div>
+                                </div>
+                                <div class="col-6 text-center">
+                                    <div class="small text-muted mb-1">Dip (Low)</div>
+                                    <div class="text-danger fw-bold fs-4" id="modal-low">--</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Volume/Range Statistics -->
+                    <div class="col-12 col-md-6">
+                        <div class="p-3 bg-light rounded-4 h-100 border border-white shadow-sm">
+                            <div class="row h-100">
+                                <div class="col-6 border-end text-center d-flex flex-column justify-content-center">
+                                    <div class="small text-muted mb-1">Vol</div>
+                                    <div class="fw-bold fs-5 text-dark" id="modal-volume">--</div>
+                                </div>
+                                <div class="col-6 text-center d-flex flex-column justify-content-center">
+                                    <div class="small text-muted mb-1">Range</div>
+                                    <div class="fw-bold fs-6 text-dark" id="modal-range">--</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Price Evolution -->
+                    <div class="col-12">
+                        <div class="p-3 bg-white border rounded-4 shadow-sm">
+                            <div class="row align-items-center text-center g-2">
+                                <div class="col-6 col-sm-4 border-end">
+                                    <div class="small text-muted">Open</div>
+                                    <div class="fw-semibold fs-5" id="modal-open">--</div>
+                                </div>
+                                <div class="col-12 col-sm-4 order-last order-sm-0 mt-3 mt-sm-0">
+                                    <div class="small text-muted">Spread (∆)</div>
+                                    <div class="fw-bold fs-4 text-primary" id="modal-spread">--</div>
+                                </div>
+                                <div class="col-6 col-sm-4 border-start">
+                                    <div class="small text-muted">Close</div>
+                                    <div class="fw-semibold fs-5" id="modal-close">--</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-0 p-4 pt-0 justify-content-between">
+                <button type="button" class="btn btn-outline-secondary rounded-pill px-4"
+                    data-bs-dismiss="modal">Close</button>
+                <a href="#" id="modal-predict-btn" class="btn btn-primary rounded-pill px-4 shadow-sm">
+                    <i class="bi bi-robot me-1"></i> Full Prediction
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+
+<script>
+    // ─── Stock Detail Modal ───
+    document.addEventListener('click', function (e) {
+        if (e.target.closest('.view-detail-btn')) {
+            const btn = e.target.closest('.view-detail-btn');
+            const d = btn.dataset;
+
+            const openVal = parseFloat(d.open) || 0;
+            const closeVal = parseFloat(d.close) || 0;
+            const highVal = parseFloat(d.high) || 0;
+            const lowVal = parseFloat(d.low) || 0;
+
+            const isUp = closeVal >= openVal;
+            const changeAmt = (closeVal - openVal).toFixed(2);
+            const changePct = (((closeVal - openVal) / openVal) * 100).toFixed(2);
+
+            // Populate text content securely
+            const setSafeText = (id, text) => {
+                const el = document.getElementById(id);
+                if (el) el.textContent = text;
+            };
+
+            setSafeText('modal-symbol', d.symbol);
+            setSafeText('modal-date', d.date);
+            setSafeText('modal-open', '$' + openVal.toFixed(2));
+            setSafeText('modal-high', '$' + highVal.toFixed(2));
+            setSafeText('modal-low', '$' + lowVal.toFixed(2));
+            setSafeText('modal-close', '$' + closeVal.toFixed(2));
+            setSafeText('modal-spread', (changeAmt >= 0 ? '+' : '') + '$' + changeAmt);
+            setSafeText('modal-range', '$' + lowVal.toFixed(2) + ' – $' + highVal.toFixed(2));
+            setSafeText('modal-volume', Number(d.volume).toLocaleString());
+
+            // Trend banner styling using robust CSS classes
+            const banner = document.getElementById('modal-trend-banner');
+            const icon = document.getElementById('modal-trend-icon');
+
+            if (banner) {
+                banner.classList.remove('trend-up', 'trend-down');
+                banner.classList.add(isUp ? 'trend-up' : 'trend-down');
+            }
+
+            setSafeText('modal-trend-text', isUp ? 'Bullish Sentiment' : 'Bearish Sentiment');
+            setSafeText('modal-change-detail', isUp ?
+                `Gained $${changeAmt} (+${changePct}%) since open` :
+                `Dropped $${Math.abs(changeAmt)} (${changePct}%) since open`
+            );
+
+            if (icon) {
+                icon.innerHTML = `<i class="bi bi-graph-${isUp ? 'up' : 'down'}-arrow"></i>`;
+            }
+
+            // Dynamically update prediction link with symbol param
+            const predictBtn = document.getElementById('modal-predict-btn');
+            if (predictBtn) {
+                predictBtn.href = `/ml/predict/?symbol=${encodeURIComponent(d.symbol)}`;
+            }
+        }
+    });
+</script>
+{% endblock %}

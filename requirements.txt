@@ -1,0 +1,9 @@
+django
+django-bootstrap5
+pandas
+numpy
+scikit-learn
+yfinance
+matplotlib
+scipy
+reportlab
